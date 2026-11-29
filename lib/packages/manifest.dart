@@ -105,6 +105,9 @@ class PackageStep {
     required this.durationMs,
     required this.playbackRate,
     required this.audio,
+    this.verses,
+    this.allowFade = false,
+    this.allowLoop = false,
   });
 
   final int position;
@@ -125,6 +128,15 @@ class PackageStep {
   /// `null` → leerer Schritt (z. B. Lied-Slot ohne Auswahl).
   final PackageAudio? audio;
 
+  /// Anzahl der aufgenommenen Strophen (nur Anzeige).
+  final int? verses;
+
+  /// Player bietet „Ausblenden“ an (CHAPEL: 8 s Fade-out, dann Titelende).
+  final bool allowFade;
+
+  /// Player bietet „Wiederholen“ an (Schleife bis zum Abschalten).
+  final bool allowLoop;
+
   bool get isPlayable => audio != null;
 
   factory PackageStep.fromJson(Map<String, Object?> json) {
@@ -135,6 +147,7 @@ class PackageStep {
     }
     final audioRaw = json['audio'];
     final durationRaw = json['durationMs'];
+    final versesRaw = json['verses'];
     return PackageStep(
       position: _int(json, 'position'),
       kind: _kind(json['kind']),
@@ -146,6 +159,9 @@ class PackageStep {
       audio: audioRaw == null
           ? null
           : PackageAudio.fromJson(_map(audioRaw, 'audio')),
+      verses: versesRaw is int && versesRaw > 0 ? versesRaw : null,
+      allowFade: json['allowFade'] == true,
+      allowLoop: json['allowLoop'] == true,
     );
   }
 
@@ -158,6 +174,9 @@ class PackageStep {
     'durationMs': durationMs,
     'playbackRate': playbackRate,
     'audio': audio?.toJson(),
+    'verses': verses,
+    'allowFade': allowFade,
+    'allowLoop': allowLoop,
   };
 }
 

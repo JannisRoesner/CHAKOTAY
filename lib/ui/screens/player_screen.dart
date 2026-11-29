@@ -392,10 +392,9 @@ class _StepTile extends StatelessWidget {
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                             ),
-                            if (step.composer != null &&
-                                step.composer!.isNotEmpty)
+                            if (stepSubtitle(step) case final subtitle?)
                               Text(
-                                step.composer!,
+                                subtitle,
                                 style: theme.textTheme.bodyMedium?.copyWith(
                                   color: theme.colorScheme.onSurfaceVariant,
                                 ),
@@ -509,6 +508,16 @@ class _ControlPanel extends StatelessWidget {
     final status = controller.status;
 
     final pill = switch (status) {
+      PlaybackStatus.playing when controller.fading => const StatusPill(
+        label: 'Blendet aus',
+        icon: Icons.volume_down_rounded,
+        tone: PillTone.warning,
+      ),
+      PlaybackStatus.playing when controller.looping => const StatusPill(
+        label: 'Läuft in Wiederholung',
+        icon: Icons.repeat_rounded,
+        tone: PillTone.accent,
+      ),
       PlaybackStatus.playing => const StatusPill(
         label: 'Läuft',
         icon: Icons.graphic_eq_rounded,
@@ -579,9 +588,9 @@ class _ControlPanel extends StatelessWidget {
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
         ),
-        if (step?.composer != null && step!.composer!.isNotEmpty)
+        if (step != null && stepSubtitle(step) != null)
           Text(
-            step.composer!,
+            stepSubtitle(step)!,
             style: theme.textTheme.bodyLarge?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
@@ -736,6 +745,13 @@ class _Controls extends StatelessWidget {
   const _Controls({required this.controller});
   final PlayerController controller;
 
+  bool get _showExtras {
+    final step = controller.currentStep;
+    return step != null &&
+        step.isPlayable &&
+        (step.allowLoop || step.allowFade);
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -832,6 +848,10 @@ class _Controls extends StatelessWidget {
             ),
           ],
         ),
+        if (_showExtras) ...[
+          const SizedBox(height: 12),
+          _LoopFadeRow(controller: controller),
+        ],
         const SizedBox(height: 8),
         Row(
           children: [
@@ -858,6 +878,104 @@ class _Controls extends StatelessWidget {
             ),
           ],
         ),
+      ],
+    );
+  }
+}
+
+/// „Komponist · 3 Strophen“ – oder `null`, wenn nichts anzuzeigen ist.
+String? stepSubtitle(PackageStep step) {
+  final parts = [
+    if (step.composer != null && step.composer!.isNotEmpty) step.composer!,
+    if (step.verses != null) versesLabel(step.verses!),
+  ];
+  return parts.isEmpty ? null : parts.join(' · ');
+}
+
+/// „Wiederholen“ und „Ausblenden“ – nur bei Schritten, die CHAPEL dafür
+/// freigibt (`allowLoop` / `allowFade`).
+class _LoopFadeRow extends StatelessWidget {
+  const _LoopFadeRow({required this.controller});
+  final PlayerController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final step = controller.currentStep!;
+    final looping = controller.looping;
+    final fading = controller.fading;
+    const height = 56.0;
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(16),
+    );
+
+    final loopButton = Semantics(
+      toggled: looping,
+      child: looping
+          ? FilledButton.tonalIcon(
+              onPressed: controller.canLoop
+                  ? () {
+                      HapticFeedback.selectionClick();
+                      controller.toggleLoop();
+                    }
+                  : null,
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(height),
+                shape: shape,
+              ),
+              icon: const Icon(Icons.repeat_on_rounded),
+              label: const Text(
+                'Wiederholung an',
+                overflow: TextOverflow.ellipsis,
+              ),
+            )
+          : OutlinedButton.icon(
+              onPressed: controller.canLoop
+                  ? () {
+                      HapticFeedback.selectionClick();
+                      controller.toggleLoop();
+                    }
+                  : null,
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(height),
+                shape: shape,
+              ),
+              icon: const Icon(Icons.repeat_rounded),
+              label: const Text('Wiederholen', overflow: TextOverflow.ellipsis),
+            ),
+    );
+
+    final fadeButton = OutlinedButton.icon(
+      onPressed: controller.canFade
+          ? () {
+              HapticFeedback.mediumImpact();
+              controller.fadeOut();
+            }
+          : null,
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size.fromHeight(height),
+        shape: shape,
+      ),
+      icon: fading
+          ? SizedBox.square(
+              dimension: 18,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.5,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            )
+          : const Icon(Icons.volume_down_rounded),
+      label: Text(
+        fading ? 'Blendet aus…' : 'Ausblenden',
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
+
+    return Row(
+      children: [
+        if (step.allowLoop) Expanded(child: loopButton),
+        if (step.allowLoop && step.allowFade) const SizedBox(width: 12),
+        if (step.allowFade) Expanded(child: fadeButton),
       ],
     );
   }

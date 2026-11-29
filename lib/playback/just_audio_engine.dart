@@ -40,6 +40,13 @@ class JustAudioEngine implements AudioEngine {
   bool _sessionConfigured = false;
   bool _ducked = false;
 
+  /// Von der App gewünschte Lautstärke (Ausblenden). Ducking wird darauf
+  /// multipliziert, damit sich beide nie gegenseitig überschreiben.
+  double _volume = 1;
+
+  Future<void> _applyVolume() =>
+      _player.setVolume((_volume * (_ducked ? 0.3 : 1)).clamp(0, 1));
+
   Future<void> _configureSession() async {
     if (_sessionConfigured) return;
     _sessionConfigured = true;
@@ -51,7 +58,7 @@ class JustAudioEngine implements AudioEngine {
           if (event.type == AudioInterruptionType.duck) {
             if (_player.playing) {
               _ducked = true;
-              await _player.setVolume(0.3);
+              await _applyVolume();
             }
             return;
           }
@@ -63,7 +70,7 @@ class JustAudioEngine implements AudioEngine {
           }
         } else if (_ducked) {
           _ducked = false;
-          await _player.setVolume(1);
+          await _applyVolume();
         }
         // Ende einer Pause-Unterbrechung: bewusst kein Fortsetzen.
       }),
@@ -92,7 +99,9 @@ class JustAudioEngine implements AudioEngine {
     await _configureSession();
     final duration = await _player.setFilePath(filePath, preload: true);
     await _player.setSpeed(rate);
-    await _player.setVolume(1);
+    await _player.setLoopMode(LoopMode.off);
+    _volume = 1;
+    await _applyVolume();
     return duration;
   }
 
@@ -113,7 +122,20 @@ class JustAudioEngine implements AudioEngine {
   @override
   Future<void> stop() async {
     await _player.pause();
+    await _player.setLoopMode(LoopMode.off);
     await _player.seek(Duration.zero);
+    _volume = 1;
+    await _applyVolume();
+  }
+
+  @override
+  Future<void> setLooping(bool looping) =>
+      _player.setLoopMode(looping ? LoopMode.one : LoopMode.off);
+
+  @override
+  Future<void> setVolume(double volume) {
+    _volume = volume.clamp(0, 1);
+    return _applyVolume();
   }
 
   @override

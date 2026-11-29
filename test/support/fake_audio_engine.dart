@@ -11,6 +11,11 @@ class FakeAudioEngine implements AudioEngine {
   String? loadedPath;
   double? rate;
   bool playing = false;
+  bool looping = false;
+  double volume = 1;
+
+  /// Alle gesetzten Lautstärken in Reihenfolge.
+  final List<double> volumes = [];
   bool disposed = false;
   Duration mediaDuration = const Duration(seconds: 60);
   Object? loadError;
@@ -35,6 +40,8 @@ class FakeAudioEngine implements AudioEngine {
     if (loadError != null) throw loadError!;
     loadedPath = filePath;
     this.rate = rate;
+    looping = false;
+    volume = 1;
     _position = Duration.zero;
     return mediaDuration;
   }
@@ -55,7 +62,21 @@ class FakeAudioEngine implements AudioEngine {
   Future<void> stop() async {
     calls.add('stop');
     playing = false;
+    looping = false;
+    volume = 1;
     _position = Duration.zero;
+  }
+
+  @override
+  Future<void> setLooping(bool looping) async {
+    calls.add('loop $looping');
+    this.looping = looping;
+  }
+
+  @override
+  Future<void> setVolume(double volume) async {
+    this.volume = volume;
+    volumes.add(volume);
   }
 
   @override
@@ -71,8 +92,9 @@ class FakeAudioEngine implements AudioEngine {
     _positions.add(media);
   }
 
-  /// Simuliert das natürliche Titelende.
+  /// Simuliert das natürliche Titelende (bei Schleife: kein Ende).
   void complete() {
+    if (looping) return;
     playing = false;
     _events.add(const AudioCompleted());
   }

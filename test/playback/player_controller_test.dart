@@ -302,4 +302,216 @@ void main() {
     expect(c2.currentIndex, 0);
     expect(c2.playedIndices, isEmpty);
   });
+
+  group('Wiederholen und Ausblenden', () {
+    // [0] Eingangsmusik (Loop+Fade, 3 Strophen) · [1] Liturgie · [2] Lied
+    LocalPackage fadePackage() => LocalPackage(
+      serverOrigin: 'https://chapel.example.org',
+      installedAt: DateTime.utc(2026),
+      manifest: PackageManifest.fromJson(
+        manifestJson(
+          version: 'fade',
+          steps: [
+            {
+              ...stepJson(
+                position: 0,
+                kind: 'voluntary',
+                label: 'Eingang',
+                audio: a1,
+              ),
+              'allowFade': true,
+              'allowLoop': true,
+              'verses': 3,
+            },
+            stepJson(position: 1, kind: 'liturgy', label: 'Kyrie', audio: a2),
+            stepJson(position: 2, label: 'Lied', audio: a3),
+          ],
+        ),
+      ),
+    );
+
+    Future<PlayerController> fadeController() async {
+      final c = PlayerController(
+        package: fadePackage(),
+        engine: engine,
+        resolveAudio: (a) => File('${dir.path}/${a.libraryFileName}'),
+        fadeDuration: const Duration(milliseconds: 200),
+        fadeTick: const Duration(milliseconds: 10),
+      );
+      await c.init();
+      return c;
+    }
+
+    test('Manifestfelder werden gelesen', () async {
+      final c = await fadeController();
+      expect(c.steps[0].allowFade, isTrue);
+      expect(c.steps[0].allowLoop, isTrue);
+      expect(c.steps[0].verses, 3);
+      expect(c.steps[1].allowFade, isFalse);
+    });
+
+    test('Wiederholen: kein Titelende, bis abgeschaltet', () async {
+      final c = await fadeController();
+      await c.play();
+      await c.toggleLoop();
+      expect(c.looping, isTrue);
+      expect(engine.looping, isTrue);
+      engine.complete(); // Ende erreicht – Schleife läuft weiter
+      await pumpEventQueue();
+      expect(c.status, PlaybackStatus.playing);
+      expect(c.currentIndex, 0);
+
+      await c.toggleLoop();
+      expect(engine.looping, isFalse);
+      engine.complete();
+      await pumpEventQueue();
+      expect(c.status, PlaybackStatus.idle);
+      expect(c.currentIndex, 1);
+      expect(engine.playCount, 1, reason: 'nichts startet automatisch');
+    });
+
+    test('Wiederholen vor dem Start wird beim Abspielen übernommen', () async {
+      final c = await fadeController();
+      await c.toggleLoop();
+      await c.play();
+      expect(engine.looping, isTrue);
+    });
+
+    test('Ausblenden: Lautstärke sinkt, Titel endet regulär', () async {
+      final c = await fadeController();
+      await c.play();
+      c.fadeOut();
+      expect(c.fading, isTrue);
+      expect(c.canFade, isFalse);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(engine.volume, lessThan(1));
+      expect(engine.volume, greaterThan(0));
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      await pumpEventQueue();
+      expect(c.fading, isFalse);
+      expect(c.status, PlaybackStatus.idle);
+      expect(c.justFinished, isTrue);
+      expect(c.playedIndices, {0});
+      expect(c.currentIndex, 1, reason: 'nächster Schritt ausgewählt');
+      expect(engine.playCount, 1, reason: 'nicht gestartet');
+      // Fallend bis 0 ausgeblendet …
+      expect(engine.volumes.where((v) => v == 0), isNotEmpty);
+    });
+
+    test(
+      'Nach dem Ausblenden spielt der nächste Titel mit dem Pegel von vorher',
+      () async {
+        final c = await fadeController();
+        await c.play();
+        c.fadeOut();
+        await Future<void>.delayed(const Duration(milliseconds: 350));
+        await pumpEventQueue();
+        expect(engine.volume, 1, reason: 'Stopp stellt die Lautstärke zurück');
+
+        await c.play(); // bewusste Aktion: nächster Titel
+        expect(c.currentIndex, 1);
+        expect(c.status, PlaybackStatus.playing);
+        expect(engine.volume, 1);
+        // Kein verspäteter Fade-Schritt darf die Lautstärke wieder senken.
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        expect(engine.volume, 1);
+      },
+    );
+
+    test('Ausblenden beendet eine laufende Wiederholung', () async {
+      final c = await fadeController();
+      await c.play();
+      await c.toggleLoop();
+      c.fadeOut();
+      expect(c.looping, isFalse, reason: 'gilt als beendet');
+      expect(
+        engine.looping,
+        isTrue,
+        reason: 'läuft während des Ausblendens weiter',
+      );
+      expect(c.canLoop, isFalse);
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      await pumpEventQueue();
+      expect(engine.looping, isFalse);
+      expect(c.currentIndex, 1);
+    });
+
+    test(
+      'Pause bricht das Ausblenden ab und stellt die Lautstärke her',
+      () async {
+        final c = await fadeController();
+        await c.play();
+        c.fadeOut();
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+        await c.pause();
+        expect(c.fading, isFalse);
+        expect(engine.volume, 1);
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        expect(
+          c.status,
+          PlaybackStatus.paused,
+          reason: 'kein verspätetes Titelende',
+        );
+        expect(engine.volume, 1);
+        await c.play();
+        expect(engine.volume, 1);
+      },
+    );
+
+    test(
+      'Anruf während des Ausblendens: Pause, Pegel von vorher, kein Ende',
+      () async {
+        final c = await fadeController();
+        await c.play();
+        c.fadeOut();
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+        engine.interrupt();
+        await pumpEventQueue();
+        expect(c.status, PlaybackStatus.paused);
+        expect(c.fading, isFalse);
+        expect(engine.volume, 1);
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        expect(c.status, PlaybackStatus.paused);
+        expect(c.currentIndex, 0);
+      },
+    );
+
+    test(
+      'Schrittwechsel und Stopp setzen Wiederholung/Ausblenden zurück',
+      () async {
+        final c = await fadeController();
+        await c.play();
+        await c.toggleLoop();
+        await c.select(2);
+        expect(c.looping, isFalse);
+        expect(engine.looping, isFalse);
+
+        await c.select(0);
+        await c.play();
+        c.fadeOut();
+        await c.stop();
+        expect(c.fading, isFalse);
+        expect(engine.volume, 1);
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        expect(c.status, PlaybackStatus.idle);
+        expect(c.currentIndex, 0);
+      },
+    );
+
+    test(
+      'Ohne Freigabe (Liturgie) keine Wiederholung/kein Ausblenden',
+      () async {
+        final c = await fadeController();
+        await c.select(1);
+        await c.play();
+        expect(c.canLoop, isFalse);
+        expect(c.canFade, isFalse);
+        await c.toggleLoop();
+        c.fadeOut();
+        expect(c.looping, isFalse);
+        expect(c.fading, isFalse);
+        expect(engine.looping, isFalse);
+      },
+    );
+  });
 }

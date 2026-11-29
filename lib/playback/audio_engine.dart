@@ -43,8 +43,17 @@ abstract interface class AudioEngine {
   Future<void> play();
   Future<void> pause();
 
-  /// Hält an und setzt auf den Anfang zurück.
+  /// Hält an, setzt auf den Anfang zurück und stellt Schleife aus sowie
+  /// Lautstärke auf 1.
   Future<void> stop();
+
+  /// Titel am Ende von vorn beginnen (kein [AudioCompleted] solange an).
+  Future<void> setLooping(bool looping);
+
+  /// Interner Pegel des Players, 0…1 (für das Ausblenden). Wirkt als Faktor
+  /// auf die Gerätelautstärke, die nie verändert wird: 1 = unverändert, also
+  /// genau die Lautstärke, die der Benutzer am Gerät eingestellt hat.
+  Future<void> setVolume(double volume);
 
   Future<void> dispose();
 }

@@ -49,3 +49,7 @@ String formatDuration(Duration? d) {
 String formatRate(double rate) => '${(rate * 100).round()} %';
 
 String stepCountLabel(int n) => n == 1 ? '1 Schritt' : '$n Schritte';
+
+/// „1 Strophe“ / „3 Strophen“ (CHAPEL: `versesLabel`).
+String versesLabel(int verses) =>
+    verses == 1 ? '1 Strophe' : '$verses Strophen';

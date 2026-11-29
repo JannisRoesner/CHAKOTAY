@@ -42,11 +42,18 @@ class PlayerController extends ChangeNotifier {
     required AudioEngine engine,
     required File Function(PackageAudio audio) resolveAudio,
     ProgressStore? progressStore,
+    this.fadeDuration = fadeOutDuration,
+    this.fadeTick = const Duration(milliseconds: 50),
   }) : _engine = engine,
        _resolveAudio = resolveAudio,
        _progressStore = progressStore;
 
+  /// Dauer des Ausblendens wie in CHAPEL (`FADE_OUT_SECONDS = 8`).
+  static const Duration fadeOutDuration = Duration(seconds: 8);
+
   final LocalPackage package;
+  final Duration fadeDuration;
+  final Duration fadeTick;
   final AudioEngine _engine;
   final File Function(PackageAudio audio) _resolveAudio;
   final ProgressStore? _progressStore;
@@ -87,6 +94,28 @@ class PlayerController extends ChangeNotifier {
 
   /// Hinweis nach einer Systemunterbrechung (Anruf, Kopfhörer …).
   String? get notice => _notice;
+
+  bool _looping = false;
+
+  /// „Wiederholen“ ist eingeschaltet (nur bei `allowLoop`).
+  bool get looping => _looping;
+
+  bool _fading = false;
+
+  /// „Ausblenden“ läuft gerade.
+  bool get fading => _fading;
+
+  Timer? _fadeTimer;
+
+  bool get canLoop =>
+      (currentStep?.isPlayable ?? false) &&
+      (currentStep?.allowLoop ?? false) &&
+      !_fading;
+
+  bool get canFade =>
+      _status == PlaybackStatus.playing &&
+      (currentStep?.allowFade ?? false) &&
+      !_fading;
 
   int? _loadedIndex;
   Duration? _mediaDuration;
@@ -170,6 +199,8 @@ class PlayerController extends ChangeNotifier {
     if (_status == PlaybackStatus.paused && _loadedIndex == _currentIndex) {
       _status = PlaybackStatus.playing;
       _notify();
+      // Ausgangspegel garantieren (z. B. nach abgebrochenem Ausblenden).
+      await _engine.setVolume(1);
       await _engine.play();
       return;
     }
@@ -192,6 +223,10 @@ class PlayerController extends ChangeNotifier {
       _loadedIndex = _currentIndex;
       _status = PlaybackStatus.playing;
       _notify();
+      // Jeder Titel startet mit dem Ausgangspegel – auch nach einem
+      // Ausblenden des vorherigen Titels.
+      await _engine.setVolume(1);
+      await _engine.setLooping(_looping && step.allowLoop);
       await _engine.play();
     } catch (e) {
       if (op != _operation || _disposed) return;
@@ -208,6 +243,61 @@ class PlayerController extends ChangeNotifier {
     _status = PlaybackStatus.paused;
     _notify();
     await _engine.pause();
+    await _cancelFade();
+  }
+
+  /// „Wiederholen“ an/aus – der Titel beginnt am Ende von vorn und läuft,
+  /// bis die Wiederholung abgeschaltet oder ausgeblendet wird.
+  Future<void> toggleLoop() async {
+    if (!canLoop) return;
+    _looping = !_looping;
+    _notify();
+    if (_loadedIndex == _currentIndex) await _engine.setLooping(_looping);
+  }
+
+  /// „Ausblenden“: Lautstärke linear über [fadeDuration] auf 0, danach
+  /// endet der Titel wie regulär (nächster Schritt ausgewählt, nicht
+  /// gestartet). Eine laufende Wiederholung spielt währenddessen weiter,
+  /// damit kurze Stücke nicht abrupt enden, gilt aber als beendet.
+  void fadeOut() {
+    if (!canFade) return;
+    _fading = true;
+    _looping = false;
+    final op = _operation;
+    final watch = Stopwatch()..start();
+    _fadeTimer = Timer.periodic(fadeTick, (timer) {
+      if (op != _operation || !_fading) {
+        timer.cancel();
+        return;
+      }
+      final progress = watch.elapsedMicroseconds / fadeDuration.inMicroseconds;
+      if (progress >= 1) {
+        timer.cancel();
+        unawaited(_completeFade(op));
+      } else {
+        unawaited(_engine.setVolume(1 - progress));
+      }
+    });
+    _notify();
+  }
+
+  Future<void> _completeFade(int op) async {
+    if (op != _operation || _status != PlaybackStatus.playing) return;
+    await _engine.setVolume(0);
+    await _finishTrack();
+  }
+
+  /// Bricht ein laufendes Ausblenden ab und stellt den Ausgangspegel
+  /// wieder her.
+  Future<void> _cancelFade() async {
+    _fadeTimer?.cancel();
+    _fadeTimer = null;
+    if (!_fading) return;
+    _fading = false;
+    _notify();
+    await _engine.setVolume(1);
+    // Während des Ausblendens lief die Schleife intern weiter.
+    await _engine.setLooping(_looping);
   }
 
   /// Stoppt und setzt den aktuellen Titel auf den Anfang zurück.
@@ -255,7 +345,12 @@ class PlayerController extends ChangeNotifier {
     _status = PlaybackStatus.idle;
     _loadedIndex = null;
     _mediaDuration = null;
+    _looping = false;
+    _fadeTimer?.cancel();
+    _fadeTimer = null;
+    _fading = false;
     position.value = Duration.zero;
+    // stop() setzt in der Engine auch Lautstärke = 1 und Schleife = aus.
     if (wasLoaded) await _engine.stop();
   }
 
@@ -275,6 +370,7 @@ class PlayerController extends ChangeNotifier {
           _status = PlaybackStatus.paused;
           _notice = reason;
           _notify();
+          unawaited(_cancelFade());
         }
       case AudioFailed(:final message):
         if (_status == PlaybackStatus.playing ||
@@ -291,6 +387,10 @@ class PlayerController extends ChangeNotifier {
     if (_status != PlaybackStatus.playing || _loadedIndex != _currentIndex) {
       return;
     }
+    await _finishTrack();
+  }
+
+  Future<void> _finishTrack() async {
     final finished = _currentIndex;
     _lastFinishedIndex = finished;
     _played.add(finished);
@@ -317,7 +417,6 @@ class PlayerController extends ChangeNotifier {
   }
 
   /// Sichert den Fortschritt (z. B. beim Wechsel in den Hintergrund).
-  /// Sichert den Fortschritt (z. B. beim Wechsel in den Hintergrund).
   Future<void> saveProgress() => _save();
 
   void _persist() => unawaited(_save());
@@ -341,6 +440,7 @@ class PlayerController extends ChangeNotifier {
   Future<void> close() async {
     await _save();
     _disposed = true;
+    _fadeTimer?.cancel();
     for (final s in _subscriptions) {
       await s.cancel();
     }
