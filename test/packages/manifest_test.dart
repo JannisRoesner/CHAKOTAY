@@ -14,7 +14,7 @@ void main() {
       stepJson(position: 0, kind: 'liturgy', label: 'Kyrie', audio: a1),
       stepJson(position: 1, label: 'Eingangslied'),
       stepJson(position: 2, label: 'Lied', audio: a2, playbackRate: 0.92),
-      // Tempo-Variante: gleiche Datei wie Schritt 0.
+      // Tempo-Variante in Rückfall-Form: Datei des Originals.
       stepJson(position: 3, label: 'Gloria', audio: a1, playbackRate: 1.1),
     ],
   );
@@ -169,5 +169,93 @@ void main() {
         reason: '$kind',
       );
     }
+  });
+
+  group('Tempo-Varianten (serverseitig vorberechnet)', () {
+    final original = fakeAudio(1);
+    final rendered = fakeAudio(5); // eigene, gestreckte Datei
+
+    test('vorberechnet: eigene Datei, playbackRate 1, tempo zur Anzeige', () {
+      final step = PackageManifest.fromJson(
+        manifestJson(
+          steps: [
+            stepJson(position: 0, audio: rendered, playbackRate: 1, tempo: 0.8),
+          ],
+        ),
+      ).steps.single;
+      expect(step.playbackRate, 1, reason: 'Datei ist bereits gestreckt');
+      expect(step.tempo, 0.8);
+      expect(step.hasTempoBadge, isTrue);
+      expect(step.audio!.sha256, rendered.sha);
+    });
+
+    test('Rückfall: Datei des Originals, playbackRate = tempo', () {
+      final step = PackageManifest.fromJson(
+        manifestJson(
+          steps: [
+            stepJson(
+              position: 0,
+              audio: original,
+              playbackRate: 0.8,
+              tempo: 0.8,
+            ),
+          ],
+        ),
+      ).steps.single;
+      expect(step.playbackRate, 0.8);
+      expect(step.tempo, 0.8);
+      expect(step.hasTempoBadge, isTrue);
+    });
+
+    test('Original: tempo 1 → kein Hinweis; leerer Schritt: tempo null', () {
+      final steps = PackageManifest.fromJson(
+        manifestJson(
+          steps: [
+            stepJson(position: 0, audio: original, tempo: 1),
+            stepJson(position: 1, tempo: null),
+          ],
+        ),
+      ).steps;
+      expect(steps[0].hasTempoBadge, isFalse);
+      expect(steps[1].tempo, isNull);
+      expect(steps[1].hasTempoBadge, isFalse);
+    });
+
+    test('älteres Manifest ohne tempo: Anzeige aus playbackRate', () {
+      final steps = PackageManifest.fromJson(
+        manifestJson(
+          steps: [
+            stepJson(position: 0, audio: original, playbackRate: 0.92),
+            stepJson(position: 1),
+          ],
+        ),
+      ).steps;
+      expect(steps[0].tempo, 0.92);
+      expect(steps[0].hasTempoBadge, isTrue);
+      expect(steps[1].tempo, isNull);
+    });
+
+    test('ungültiges tempo wird ignoriert, nie zum Abspielen genutzt', () {
+      final step = PackageManifest.fromJson(
+        manifestJson(
+          steps: [stepJson(position: 0, audio: rendered, tempo: 'schnell')],
+        ),
+      ).steps.single;
+      expect(step.tempo, isNull);
+      expect(step.playbackRate, 1);
+    });
+
+    test('tempo übersteht Speichern und Laden', () {
+      final m = PackageManifest.fromJson(
+        manifestJson(
+          steps: [stepJson(position: 0, audio: rendered, tempo: 0.8)],
+        ),
+      );
+      final again = PackageManifest.fromJson(
+        jsonDecode(jsonEncode(m.toJson())),
+      );
+      expect(again.steps.single.tempo, 0.8);
+      expect(again.steps.single.playbackRate, 1);
+    });
   });
 }

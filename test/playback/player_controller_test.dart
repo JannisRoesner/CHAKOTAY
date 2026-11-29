@@ -514,4 +514,50 @@ void main() {
       },
     );
   });
+
+  group('Tempo-Varianten beim Abspielen', () {
+    Future<PlayerController> tempoController(Map<String, Object?> step) async {
+      final c = PlayerController(
+        package: LocalPackage(
+          serverOrigin: 'https://chapel.example.org',
+          installedAt: DateTime.utc(2026),
+          manifest: PackageManifest.fromJson(
+            manifestJson(version: 'tempo', steps: [step]),
+          ),
+        ),
+        engine: engine,
+        resolveAudio: (a) => File('${dir.path}/${a.libraryFileName}'),
+      );
+      await c.init();
+      return c;
+    }
+
+    test('vorberechnet: Engine-Tempo 1, tempo wird NICHT angewendet', () async {
+      final c = await tempoController(
+        stepJson(
+          position: 0,
+          audio: a1,
+          playbackRate: 1,
+          tempo: 0.8,
+          durationMs: 75000,
+        ),
+      );
+      await c.play();
+      expect(engine.rate, 1);
+      // Zeitanzeige ohne Umrechnung: Medienzeit = Echtzeit.
+      engine.emitPosition(const Duration(seconds: 30));
+      expect(c.position.value, const Duration(seconds: 30));
+      expect(c.currentDuration, engine.mediaDuration);
+    });
+
+    test('Rückfall: Engine streckt mit playbackRate', () async {
+      final c = await tempoController(
+        stepJson(position: 0, audio: a1, playbackRate: 0.8, tempo: 0.8),
+      );
+      await c.play();
+      expect(engine.rate, 0.8);
+      engine.emitPosition(const Duration(seconds: 40));
+      expect(c.position.value, const Duration(seconds: 50));
+    });
+  });
 }

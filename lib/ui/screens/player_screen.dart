@@ -313,7 +313,7 @@ class _StepTile extends StatelessWidget {
       if (step.title != null) step.title!,
       if (empty) 'ohne Audio, wird übersprungen',
       if (duration != null) 'Dauer ${formatDuration(duration)}',
-      if (step.playbackRate != 1) 'Tempo ${formatRate(step.playbackRate)}',
+      if (step.hasTempoBadge) 'Tempo ${formatRate(step.tempo!)}',
       if (played) 'bereits gespielt',
       if (isCurrent) 'ausgewählt',
     ].join(', ');
@@ -419,10 +419,10 @@ class _StepTile extends StatelessWidget {
                               ],
                             ),
                           ),
-                          if (step.playbackRate != 1) ...[
+                          if (step.hasTempoBadge) ...[
                             const SizedBox(height: 4),
                             StatusPill(
-                              label: formatRate(step.playbackRate),
+                              label: formatRate(step.tempo!),
                               icon: Icons.speed_rounded,
                             ),
                           ],

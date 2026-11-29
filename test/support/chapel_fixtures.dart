@@ -19,6 +19,9 @@ class FixtureAudio {
 FixtureAudio fakeAudio(int seed, {int size = 4096}) =>
     FixtureAudio(List<int>.generate(size, (i) => (i * 31 + seed * 17) & 0xFF));
 
+/// Marker: Feld `tempo` weglassen (Manifest eines älteren Servers).
+const Object _omit = Object();
+
 Map<String, Object?> stepJson({
   required int position,
   String kind = 'songSlot',
@@ -28,6 +31,7 @@ Map<String, Object?> stepJson({
   int? durationMs,
   double playbackRate = 1,
   FixtureAudio? audio,
+  Object? tempo = _omit,
   int trackId = 1,
 }) => {
   'position': position,
@@ -37,6 +41,7 @@ Map<String, Object?> stepJson({
   'composer': composer,
   'durationMs': durationMs ?? (audio == null ? null : 60000),
   'playbackRate': playbackRate,
+  if (!identical(tempo, _omit)) 'tempo': tempo,
   'audio': audio == null
       ? null
       : {

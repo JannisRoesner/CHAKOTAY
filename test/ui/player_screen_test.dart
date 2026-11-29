@@ -48,6 +48,7 @@ void main() {
     if (withPackage) {
       final a = fakeAudio(1);
       final b = fakeAudio(2);
+      final c = fakeAudio(3);
       final zip = await writeTemp(
         dir,
         'p.zip',
@@ -70,9 +71,18 @@ void main() {
                 audio: b,
                 playbackRate: 0.92,
               ),
+              // Serverseitig vorberechnete Variante: Tempo 1, Anzeige 80 %.
+              stepJson(
+                position: 3,
+                label: 'Ausgang',
+                title: 'Nachspiel',
+                audio: c,
+                playbackRate: 1,
+                tempo: 0.8,
+              ),
             ],
           ),
-          [a, b],
+          [a, b, c],
         ),
       );
       await installer.install(zip, serverOrigin: 'https://chapel.example.org');
@@ -146,6 +156,7 @@ void main() {
     // Ablauf inkl. leerem Schritt sichtbar.
     expect(find.text('Kein Audio – wird übersprungen'), findsOneWidget);
     expect(find.text('92 %'), findsOneWidget);
+    expect(find.text('80 %'), findsOneWidget, reason: 'Badge aus tempo');
     expect(find.text('Gestoppt'), findsOneWidget);
 
     await tester.tap(find.text('Abspielen'));

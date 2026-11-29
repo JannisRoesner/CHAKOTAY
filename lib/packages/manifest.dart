@@ -105,6 +105,7 @@ class PackageStep {
     required this.durationMs,
     required this.playbackRate,
     required this.audio,
+    this.tempo,
     this.verses,
     this.allowFade = false,
     this.allowLoop = false,
@@ -122,8 +123,18 @@ class PackageStep {
   /// Dauer bei angewendetem [playbackRate] (laut CHAPEL bereits umgerechnet).
   final int? durationMs;
 
-  /// Tempo-Faktor, tonhöhenerhaltend anzuwenden (1 = Original).
+  /// Tempo-Faktor, mit dem [audio] tonhöhenerhaltend abzuspielen ist.
+  /// Bei serverseitig vorberechneten Tempo-Varianten ist das 1 – die Datei
+  /// ist bereits gestreckt.
   final double playbackRate;
+
+  /// Tempo relativ zum Original – **nur zur Anzeige** („80 %“), nie zum
+  /// Abspielen. `null` bei leeren Schritten. Enthält das Manifest das Feld
+  /// nicht, wird [playbackRate] übernommen.
+  final double? tempo;
+
+  /// Abweichendes Tempo, das als Hinweis angezeigt werden soll.
+  bool get hasTempoBadge => tempo != null && tempo != 1;
 
   /// `null` → leerer Schritt (z. B. Lied-Slot ohne Auswahl).
   final PackageAudio? audio;
@@ -148,6 +159,15 @@ class PackageStep {
     final audioRaw = json['audio'];
     final durationRaw = json['durationMs'];
     final versesRaw = json['verses'];
+    final tempoRaw = json['tempo'];
+    final double? tempo;
+    if (json.containsKey('tempo')) {
+      tempo = tempoRaw is num && tempoRaw.isFinite && tempoRaw > 0
+          ? tempoRaw.toDouble()
+          : null;
+    } else {
+      tempo = audioRaw == null ? null : rate;
+    }
     return PackageStep(
       position: _int(json, 'position'),
       kind: _kind(json['kind']),
@@ -159,6 +179,7 @@ class PackageStep {
       audio: audioRaw == null
           ? null
           : PackageAudio.fromJson(_map(audioRaw, 'audio')),
+      tempo: tempo,
       verses: versesRaw is int && versesRaw > 0 ? versesRaw : null,
       allowFade: json['allowFade'] == true,
       allowLoop: json['allowLoop'] == true,
@@ -174,6 +195,7 @@ class PackageStep {
     'durationMs': durationMs,
     'playbackRate': playbackRate,
     'audio': audio?.toJson(),
+    'tempo': tempo,
     'verses': verses,
     'allowFade': allowFade,
     'allowLoop': allowLoop,

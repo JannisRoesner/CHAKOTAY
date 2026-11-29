@@ -285,4 +285,56 @@ void main() {
       expect(all, hasLength(1));
     },
   );
+
+  test(
+    'Vorberechnung fertig: Update lädt die gestreckte Datei, Original wird frei',
+    () async {
+      final original = fakeAudio(1);
+      final rendered = fakeAudio(6);
+      // v1: Rückfall-Form – Variante spielt die Original-Datei mit 0,8.
+      final v1 = manifestJson(
+        version: 'v1',
+        steps: [
+          stepJson(position: 0, audio: original, playbackRate: 0.8, tempo: 0.8),
+        ],
+      );
+      await installer.install(
+        await zipFile(buildPackageZip(v1, [original])),
+        serverOrigin: origin,
+      );
+      // v2: vorberechnet – eigene Datei, Tempo 1.
+      final v2 = manifestJson(
+        version: 'v2',
+        steps: [
+          stepJson(position: 0, audio: rendered, playbackRate: 1, tempo: 0.8),
+        ],
+      );
+      final pkg = await installer.install(
+        await zipFile(buildPackageZip(v2, [rendered])),
+        serverOrigin: origin,
+      );
+      final step = pkg.manifest.steps.single;
+      expect(step.playbackRate, 1);
+      expect(step.tempo, 0.8);
+      expect(await repo.audioFile(step.audio!).readAsBytes(), rendered.bytes);
+      expect(await library(), ['${rendered.sha}.mp3']);
+    },
+  );
+
+  test('Original und vorberechnete Variante im selben Gottesdienst', () async {
+    final original = fakeAudio(1);
+    final rendered = fakeAudio(6);
+    final m = manifestJson(
+      steps: [
+        stepJson(position: 0, audio: original, tempo: 1),
+        stepJson(position: 1, audio: rendered, playbackRate: 1, tempo: 0.8),
+      ],
+    );
+    final pkg = await installer.install(
+      await zipFile(buildPackageZip(m, [original, rendered])),
+      serverOrigin: origin,
+    );
+    expect(pkg.manifest.distinctAudio, hasLength(2));
+    expect(await repo.missingAudio(pkg), isEmpty);
+  });
 }

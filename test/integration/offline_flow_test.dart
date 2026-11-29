@@ -81,7 +81,7 @@ void main() {
               audio: hymn,
               playbackRate: 0.92,
             ),
-            // Tempo-Variante derselben Aufnahme → gleiche Datei.
+            // Rückfall-Form (nicht vorberechnet): Original-Datei + Variantentempo.
             stepJson(
               position: 3,
               kind: 'liturgy',
