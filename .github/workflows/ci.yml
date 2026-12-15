@@ -85,3 +85,56 @@ jobs:
           name: chakotay-ios-unsigned
           path: build/ios/chakotay-ios-unsigned.zip
           if-no-files-found: error
+
+  windows:
+    name: Windows-Build (EXE + Installer)
+    needs: check
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Windows-App bauen
+        run: flutter build windows --release
+      - name: Visual-C++-Laufzeit beilegen (app-lokal)
+        shell: pwsh
+        run: |
+          $rel = "build/windows/x64/runner/Release"
+          foreach ($dll in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
+            Copy-Item "$env:WINDIR\System32\$dll" $rel
+          }
+          Get-ChildItem $rel
+      - name: Version aus pubspec.yaml
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path pubspec.yaml -Pattern '^version:\s*([0-9.]+)').Matches[0].Groups[1].Value
+          "APP_VERSION=$v" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: ZIP packen
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build/installer | Out-Null
+          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath "build/installer/CHAKOTAY-$env:APP_VERSION-windows.zip"
+      - name: Installer bauen (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = (Get-Command iscc.exe -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          & $iscc "/DAppVersion=$env:APP_VERSION" installer/chakotay.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chakotay-windows
+          path: |
+            build/installer/CHAKOTAY-*-windows-setup.exe
+            build/installer/CHAKOTAY-*-windows.zip
+          if-no-files-found: error
+

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:audio_session/audio_session.dart';
 import 'package:just_audio/just_audio.dart';
@@ -6,7 +7,8 @@ import 'package:just_audio/just_audio.dart';
 import 'audio_engine.dart';
 
 /// [AudioEngine] auf Basis von just_audio (Android: ExoPlayer/Media3,
-/// iOS: AVPlayer) und audio_session (AVAudioSession / AudioFocus).
+/// iOS: AVPlayer, Windows: Windows Media Player über just_audio_windows) und
+/// audio_session (AVAudioSession / AudioFocus – nur Android und iOS).
 ///
 /// * Tempo: `setSpeed` – ExoPlayer hält die Tonhöhe über
 ///   `PlaybackParameters(speed, pitch: 1)`, AVPlayer über den
@@ -15,8 +17,14 @@ import 'audio_engine.dart';
 ///   Beginn → Pause; Ende → **kein** automatisches Fortsetzen. Im Gottesdienst
 ///   darf nach einem Anruf o. Ä. nie unerwartet Musik einsetzen.
 /// * Kopfhörer/Bluetooth getrennt („becoming noisy“) → Pause.
+/// * Windows: audio_session hat dort keine Umsetzung; Anrufe und Audio-Fokus
+///   gibt es nicht. Die Sitzung wird daher nur auf Android/iOS eingerichtet.
 class JustAudioEngine implements AudioEngine {
-  JustAudioEngine() : _player = AudioPlayer(handleInterruptions: false) {
+  JustAudioEngine()
+    : _player = AudioPlayer(
+        handleInterruptions: false,
+        handleAudioSessionActivation: _usesAudioSession,
+      ) {
     _subscriptions.add(
       _player.processingStateStream.listen((state) {
         if (state == ProcessingState.completed) {
@@ -47,8 +55,11 @@ class JustAudioEngine implements AudioEngine {
   Future<void> _applyVolume() =>
       _player.setVolume((_volume * (_ducked ? 0.3 : 1)).clamp(0, 1));
 
+  /// Audio-Sitzung (Kategorie, Unterbrechungen, Ducking) nur auf Mobilgeräten.
+  static bool get _usesAudioSession => Platform.isAndroid || Platform.isIOS;
+
   Future<void> _configureSession() async {
-    if (_sessionConfigured) return;
+    if (_sessionConfigured || !_usesAudioSession) return;
     _sessionConfigured = true;
     final session = await AudioSession.instance;
     await session.configure(const AudioSessionConfiguration.music());

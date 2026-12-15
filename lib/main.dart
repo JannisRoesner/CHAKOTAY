@@ -21,8 +21,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('de');
 
-  final support = await getApplicationSupportDirectory();
-  final root = Directory('${support.path}/chakotay');
+  final root = Directory('${(await _dataDirectory()).path}/chakotay');
   await root.create(recursive: true);
 
   final settings = SettingsStore(SharedPreferencesStore());
@@ -53,4 +52,15 @@ Future<void> main() async {
   unawaited(account.restore());
 
   runApp(ChakotayApp(services: services));
+}
+
+/// Ablageort der Bibliothek. Android/iOS: App-Support-Verzeichnis (wie bisher).
+/// Windows: `%LOCALAPPDATA%` – nicht im Roaming-Profil, damit große
+/// Audiodateien nicht mit dem Benutzerprofil synchronisiert werden.
+Future<Directory> _dataDirectory() async {
+  if (Platform.isWindows) {
+    final local = Platform.environment['LOCALAPPDATA'];
+    if (local != null && local.isNotEmpty) return Directory(local);
+  }
+  return getApplicationSupportDirectory();
 }

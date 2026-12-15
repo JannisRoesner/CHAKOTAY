@@ -115,7 +115,13 @@ class AppFailure implements Exception {
     if (error is SocketException) {
       final code = error.osError?.errorCode;
       // Netz nicht erreichbar / kein Interface (Linux/Android 101, iOS 51/50).
-      if (code == 101 || code == 51 || code == 50 || code == 7) {
+      // Windows (Winsock): 10050 WSAENETDOWN, 10051 WSAENETUNREACH.
+      if (code == 101 ||
+          code == 51 ||
+          code == 50 ||
+          code == 7 ||
+          code == 10050 ||
+          code == 10051) {
         return AppFailure(FailureKind.offline, detail: error.message);
       }
       return AppFailure(FailureKind.serverUnreachable, detail: error.message);
