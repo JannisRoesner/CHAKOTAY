@@ -7,13 +7,25 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-// Optionale Release-Signierung: android/key.properties (nicht im Repository)
-// mit storeFile, storePassword, keyAlias, keyPassword. Fehlt die Datei, wird
-// mit dem Debug-Schlüssel signiert (nur für Tests geeignet).
+// Optionale Release-Signierung, entweder über Umgebungsvariablen (CI:
+// CHAKOTAY_KEYSTORE_FILE, CHAKOTAY_KEYSTORE_PASSWORD, CHAKOTAY_KEY_ALIAS,
+// CHAKOTAY_KEY_PASSWORD) oder über android/key.properties (lokal, nicht im
+// Repository; UTF-8) mit storeFile, storePassword, keyAlias, keyPassword.
+// Fehlt beides, wird mit dem Debug-Schlüssel signiert (nur für Tests).
 val keystoreProperties = Properties().apply {
     val file = rootProject.file("key.properties")
-    if (file.exists()) file.inputStream().use { load(it) }
+    if (file.exists()) file.reader(Charsets.UTF_8).use { load(it) }
 }
+
+fun signingValue(property: String, env: String): String? =
+    System.getenv(env)?.takeIf { it.isNotEmpty() }
+        ?: keystoreProperties.getProperty(property)?.takeIf { it.isNotEmpty() }
+
+val releaseStoreFile = signingValue("storeFile", "CHAKOTAY_KEYSTORE_FILE")
+val releaseStorePassword = signingValue("storePassword", "CHAKOTAY_KEYSTORE_PASSWORD")
+val releaseKeyAlias = signingValue("keyAlias", "CHAKOTAY_KEY_ALIAS")
+val releaseKeyPassword = signingValue("keyPassword", "CHAKOTAY_KEY_PASSWORD") ?: releaseStorePassword
+val hasReleaseKey = releaseStoreFile != null && releaseStorePassword != null && releaseKeyAlias != null
 
 android {
     namespace = "family.roesner.chakotay"
@@ -38,19 +50,19 @@ android {
     }
 
     signingConfigs {
-        if (keystoreProperties.isNotEmpty()) {
+        if (hasReleaseKey) {
             create("release") {
-                storeFile = file(keystoreProperties.getProperty("storeFile"))
-                storePassword = keystoreProperties.getProperty("storePassword")
-                keyAlias = keystoreProperties.getProperty("keyAlias")
-                keyPassword = keystoreProperties.getProperty("keyPassword")
+                storeFile = file(releaseStoreFile!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
             }
         }
     }
 
     buildTypes {
         release {
-            signingConfig = if (keystoreProperties.isNotEmpty()) {
+            signingConfig = if (hasReleaseKey) {
                 signingConfigs.getByName("release")
             } else {
                 signingConfigs.getByName("debug")
