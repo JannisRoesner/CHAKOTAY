@@ -2,7 +2,7 @@
 
 **Cross-platform Hymn Audio Kiosk for Offline Track Access and PlaYback**
 
-Offline-Wiedergabe-App für Android und iOS zu [CHAPEL](https://github.com/JannisRoesner/CHAPEL).
+Offline-Wiedergabe-App für Android, iOS und Windows zu [CHAPEL](https://github.com/JannisRoesner/CHAPEL).
 Gottesdienste werden einmal vom CHAPEL-Server geladen und danach ohne Internet abgespielt –
 mit dem Bedienkonzept von CHAPEL: *Play → Stopp nach jedem Titel → nächster Titel per Knopf*.
 
@@ -18,11 +18,17 @@ mit dem Bedienkonzept von CHAPEL: *Play → Stopp nach jedem Titel → nächster
 
 ## Installation
 
-Die fertige Android-APK liegt unter [Releases](https://github.com/JannisRoesner/CHAKOTAY/releases).
+Unter [Releases](https://github.com/JannisRoesner/CHAKOTAY/releases):
+
+- **Android:** `CHAKOTAY-…-android.apk`
+- **Windows:** `CHAKOTAY-…-windows-setup.exe` (Installation ohne Administratorrechte) oder
+  `CHAKOTAY-…-windows.zip` zum Entpacken. Da die Dateien nicht signiert sind, zeigt Windows beim
+  ersten Start eine SmartScreen-Warnung („Weitere Informationen“ → „Trotzdem ausführen“).
 
 ## Entwicklung
 
-Voraussetzung: Flutter 3.41 (stable), für iOS zusätzlich macOS mit Xcode und CocoaPods.
+Voraussetzung: Flutter 3.41 (stable), für iOS zusätzlich macOS mit Xcode und CocoaPods, für Windows
+Visual Studio mit „Desktopentwicklung mit C++“.
 
 ```bash
 flutter pub get
@@ -38,6 +44,7 @@ Release-Builds:
 ```bash
 flutter build apk --release
 flutter build ipa --release
+flutter build windows --release
 ```
 
 Für eine eigene Android-Signatur `android/key.properties` mit `storeFile`, `storePassword`,
