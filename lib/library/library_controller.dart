@@ -290,6 +290,13 @@ class LibraryController extends ChangeNotifier {
           if (p.key != pkg.key) p,
         pkg,
       ];
+      // Der gerade geladene Stand ist der neueste bekannte Serverstand – auch
+      // wenn sich der Gottesdienst nach dem letzten Abruf der Liste geändert
+      // hat. Sonst bliebe „Update verfügbar“ bis zum nächsten Listenabruf stehen.
+      _remote = [
+        for (final s in _remote ?? const <PackageSummary>[])
+          if (s.serviceId == pkg.serviceId) _summaryFor(pkg, s) else s,
+      ];
       final versions = Map.of(settings.remoteVersions)..[pkg.key] = pkg.version;
       await settings.setRemoteVersions(versions);
       _tasks.remove(task.key);
@@ -310,6 +317,22 @@ class LibraryController extends ChangeNotifier {
       }
       notifyListeners();
     }
+  }
+
+  /// Listeneintrag mit den Angaben des installierten Pakets.
+  static PackageSummary _summaryFor(LocalPackage pkg, PackageSummary old) {
+    final m = pkg.manifest;
+    return PackageSummary(
+      serviceId: old.serviceId,
+      name: m.service.name,
+      serviceDate: m.service.serviceDate,
+      version: m.version,
+      updatedAt: m.service.updatedAt ?? old.updatedAt,
+      stepCount: m.steps.length,
+      totalAudioBytes: m.totalAudioBytes,
+      manifestUrl: old.manifestUrl,
+      downloadUrl: old.downloadUrl,
+    );
   }
 
   Future<void> delete(LocalPackage pkg) async {

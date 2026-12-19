@@ -436,4 +436,70 @@ void main() {
       expect(engine.playCount, 1);
     },
   );
+
+  test(
+    'Gottesdienst nach Listenabruf geändert: nach dem Download „Aktuell“',
+    () async {
+      final settings = SettingsStore(MemoryKeyValueStore());
+      final account = AccountController(
+        settings: settings,
+        sessions: MemorySessionStore(),
+      );
+      await account.restore();
+      await account.setServer(server.baseUrl, allowInsecure: true);
+      await account.login('organist@gemeinde.de', 'geheim123');
+      final repo = PackageRepository(Directory('${dir.path}/library'));
+      final library = LibraryController(
+        repository: repo,
+        installer: PackageInstaller(repo),
+        account: account,
+        settings: settings,
+      );
+      await library.load();
+      await library.refreshRemote();
+      library.download(library.remote!);
+      await _waitForDownloads(library);
+      expect(library.statusFor(library.remote!.single), PackageStatus.upToDate);
+
+      // Auf dem Server geändert und Liste abgerufen → „Update verfügbar“.
+      final extra = fakeAudio(4, size: 20000);
+      server.addPackage(
+        FakePackage(
+          manifestJson(
+            version: 'v2',
+            steps: [stepJson(position: 0, audio: extra)],
+          ),
+          [extra],
+        ),
+      );
+      await library.refreshRemote();
+      expect(
+        library.statusFor(library.remote!.single),
+        PackageStatus.updateAvailable,
+      );
+
+      // Erneut geändert, OHNE dass die Liste neu abgerufen wird – dann laden.
+      final extra2 = fakeAudio(5, size: 20000);
+      server.addPackage(
+        FakePackage(
+          manifestJson(
+            version: 'v3',
+            steps: [stepJson(position: 0, audio: extra2)],
+          ),
+          [extra2],
+        ),
+      );
+      library.download(library.remote!);
+      await _waitForDownloads(library);
+
+      expect(library.packages.single.version, 'v3');
+      expect(
+        library.statusFor(library.remote!.single),
+        PackageStatus.upToDate,
+        reason: 'ohne erneuten Listenabruf sofort aktuell',
+      );
+      expect(library.remote!.single.version, 'v3');
+      expect(library.hasUpdate(library.packages.single), isFalse);
+    },
+  );
 }
