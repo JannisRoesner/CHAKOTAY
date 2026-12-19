@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
@@ -46,15 +48,23 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
 
-  void _select(int index) => setState(() => _index = index);
+  static const _downloadsIndex = 1;
+
+  void _select(int index) {
+    setState(() => _index = index);
+    // Neue und geänderte Gottesdienste ohne manuelles Aktualisieren zeigen.
+    if (index == _downloadsIndex) {
+      unawaited(AppScope.of(context).library.refreshOnOpen());
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final library = AppScope.of(context).library;
     final pages = [
-      LibraryScreen(onOpenDownloads: () => _select(1)),
+      LibraryScreen(onOpenDownloads: () => _select(_downloadsIndex)),
       const DownloadsScreen(),
-      SettingsScreen(onOpenDownloads: () => _select(1)),
+      SettingsScreen(onOpenDownloads: () => _select(_downloadsIndex)),
     ];
     final body = IndexedStack(index: _index, children: pages);
 

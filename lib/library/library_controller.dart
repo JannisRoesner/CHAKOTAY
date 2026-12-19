@@ -151,7 +151,7 @@ class LibraryController extends ChangeNotifier {
   /// Ruft `GET /api/packages` ab und merkt sich die Versionen.
   Future<void> refreshRemote() async {
     final client = account.client;
-    if (client == null) return;
+    if (client == null || _loadingRemote) return;
     _loadingRemote = true;
     _remoteFailure = null;
     notifyListeners();
@@ -174,6 +174,22 @@ class LibraryController extends ChangeNotifier {
     } finally {
       _loadingRemote = false;
       notifyListeners();
+    }
+  }
+
+  /// Aktualisiert die Serverliste beim Öffnen von „Laden“. Ohne nutzbare
+  /// Sitzung passiert nichts; die bisherige Liste bleibt währenddessen sichtbar.
+  Future<void> refreshOnOpen() async {
+    switch (account.state) {
+      case AccountState.unverified:
+      case AccountState.connected:
+      case AccountState.offline:
+        await refreshRemote();
+      case AccountState.noServer:
+      case AccountState.signedOut:
+      case AccountState.sessionExpired:
+      case AccountState.passwordChangeRequired:
+        break;
     }
   }
 
@@ -293,10 +309,14 @@ class LibraryController extends ChangeNotifier {
       // Der gerade geladene Stand ist der neueste bekannte Serverstand – auch
       // wenn sich der Gottesdienst nach dem letzten Abruf der Liste geändert
       // hat. Sonst bliebe „Update verfügbar“ bis zum nächsten Listenabruf stehen.
-      _remote = [
-        for (final s in _remote ?? const <PackageSummary>[])
-          if (s.serviceId == pkg.serviceId) _summaryFor(pkg, s) else s,
-      ];
+      // Eine noch nie geladene Liste bleibt `null` (nicht „leer“).
+      final remote = _remote;
+      if (remote != null) {
+        _remote = [
+          for (final s in remote)
+            if (s.serviceId == pkg.serviceId) _summaryFor(pkg, s) else s,
+        ];
+      }
       final versions = Map.of(settings.remoteVersions)..[pkg.key] = pkg.version;
       await settings.setRemoteVersions(versions);
       _tasks.remove(task.key);

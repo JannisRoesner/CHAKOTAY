@@ -18,6 +18,24 @@ import 'package:package_info_plus/package_info_plus.dart';
 import '../support/chapel_fixtures.dart';
 import '../support/fake_audio_engine.dart';
 
+/// Zählt, wie oft die Navigation „Laden“ zum Aktualisieren auffordert.
+class _CountingLibrary extends LibraryController {
+  _CountingLibrary({
+    required super.repository,
+    required super.installer,
+    required super.account,
+    required super.settings,
+  });
+
+  int opened = 0;
+
+  @override
+  Future<void> refreshOnOpen() {
+    opened++;
+    return super.refreshOnOpen();
+  }
+}
+
 void main() {
   late Directory dir;
   late FakeAudioEngine engine;
@@ -87,7 +105,7 @@ void main() {
       );
       await installer.install(zip, serverOrigin: 'https://chapel.example.org');
     }
-    final library = LibraryController(
+    final library = _CountingLibrary(
       repository: repo,
       installer: installer,
       account: account,
@@ -123,9 +141,19 @@ void main() {
     await tester.pumpWidget(ChakotayApp(services: s));
     await settle(tester);
     expect(find.text('Noch keine Gottesdienste'), findsOneWidget);
+    final library = s.library as _CountingLibrary;
+    expect(library.opened, 0);
     await tester.tap(find.text('Gottesdienste laden'));
     await settle(tester);
     expect(find.text('Mit CHAPEL verbinden'), findsOneWidget);
+    expect(library.opened, 1);
+    // Andere Tabs lösen nichts aus, jedes erneute Öffnen von „Laden“ schon.
+    await tester.tap(find.byIcon(Icons.library_music_outlined).first);
+    await settle(tester);
+    expect(library.opened, 1);
+    await tester.tap(find.byIcon(Icons.download_outlined));
+    await settle(tester);
+    expect(library.opened, 2);
     await tester.pumpWidget(const SizedBox());
     await settle(tester);
     await tester.runAsync(() async {

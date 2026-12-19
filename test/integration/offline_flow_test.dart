@@ -502,4 +502,83 @@ void main() {
       expect(library.hasUpdate(library.packages.single), isFalse);
     },
   );
+
+  group('Liste beim Öffnen von „Laden“', () {
+    late AccountController account;
+    late LibraryController library;
+
+    setUp(() async {
+      final settings = SettingsStore(MemoryKeyValueStore());
+      account = AccountController(
+        settings: settings,
+        sessions: MemorySessionStore(),
+      );
+      await account.restore();
+      await account.setServer(server.baseUrl, allowInsecure: true);
+      final repo = PackageRepository(Directory('${dir.path}/library'));
+      library = LibraryController(
+        repository: repo,
+        installer: PackageInstaller(repo),
+        account: account,
+        settings: settings,
+      );
+      await library.load();
+    });
+
+    int listRequests() =>
+        server.requests.where((r) => r == 'GET /api/packages').length;
+
+    test('neuer Gottesdienst erscheint ohne manuelles Aktualisieren', () async {
+      await account.login('organist@gemeinde.de', 'geheim123');
+      await library.refreshOnOpen();
+      expect(library.remote, hasLength(1));
+      server.addPackage(
+        FakePackage(
+          manifestJson(
+            serviceId: 99,
+            name: 'Heiligabend',
+            steps: [stepJson(position: 0, audio: hymn)],
+          ),
+          [hymn],
+        ),
+      );
+      await library.refreshOnOpen();
+      expect(library.remote!.map((s) => s.name), contains('Heiligabend'));
+    });
+
+    test('ohne Anmeldung keine Anfrage, keine Fehlermeldung', () async {
+      await library.refreshOnOpen();
+      expect(listRequests(), 0);
+      expect(library.remoteFailure, isNull);
+      expect(account.state, AccountState.signedOut);
+    });
+
+    test('gleichzeitige Aufrufe lösen nur eine Anfrage aus', () async {
+      await account.login('organist@gemeinde.de', 'geheim123');
+      await Future.wait([library.refreshOnOpen(), library.refreshOnOpen()]);
+      expect(listRequests(), 1);
+    });
+
+    test('offline bleibt die bisherige Liste erhalten', () async {
+      await account.login('organist@gemeinde.de', 'geheim123');
+      await library.refreshOnOpen();
+      await server.close();
+      await library.refreshOnOpen();
+      expect(library.remote, hasLength(1));
+      expect(library.remoteFailure, isNotNull);
+    });
+
+    test(
+      'Download ohne geladene Liste täuscht keine leere Liste vor',
+      () async {
+        await account.login('organist@gemeinde.de', 'geheim123');
+        final summary = (await account.client!.listPackages()).single;
+        expect(library.remote, isNull);
+        library.download([summary]);
+        await _waitForDownloads(library);
+        expect(library.packages, hasLength(1));
+        expect(library.remote, isNull);
+      },
+    );
+  });
 }
